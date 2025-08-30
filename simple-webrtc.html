@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>シンプル WebRTC カメラ配信</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .container {
+            display: flex;
+            gap: 20px;
+        }
+        .video-section {
+            flex: 1;
+        }
+        .controls {
+            margin-bottom: 20px;
+        }
+        video {
+            width: 100%;
+            max-width: 400px;
+            height: 300px;
+            border: 2px solid #007bff;
+            border-radius: 8px;
+            background: #000;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .start-btn {
+            background: #28a745;
+            color: white;
+        }
+        .stop-btn {
+            background: #dc3545;
+            color: white;
+        }
+        .connect-btn {
+            background: #007bff;
+            color: white;
+        }
+        .status {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+        }
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .chat {
+            flex: 1;
+            max-width: 300px;
+        }
+        .chat-messages {
+            height: 300px;
+            border: 1px solid #ccc;
+            padding: 10px;
+            overflow-y: auto;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            background: #f9f9f9;
+        }
+        .chat-input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+    <h1>🎥 WebRTC カメラ配信アプリ</h1>
+    
+    <div class="container">
+        <div class="video-section">
+            <h3>自分のカメラ</h3>
+            <div class="controls">
+                <button id="startCamera" class="start-btn">カメラ開始</button>
+                <button id="stopCamera" class="stop-btn">カメラ停止</button>
+                <button id="connectPeer" class="connect-btn">相手と接続</button>
+            </div>
+            <video id="localVideo" autoplay muted playsinline></video>
+            <div id="status" class="status disconnected">未接続</div>
+        </div>
+        
+        <div class="video-section">
+            <h3>相手のカメラ</h3>
+            <video id="remoteVideo" autoplay playsinline></video>
+        </div>
+        
+        <div class="chat">
+            <h3>チャット</h3>
+            <div id="chatMessages" class="chat-messages"></div>
+            <input type="text" id="chatInput" class="chat-input" placeholder="メッセージを入力...">
+        </div>
+    </div>
+
+    <script>
+        // WebRTC設定
+        const configuration = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' }
+            ]
+        };
+
+        // 変数
+        let localStream = null;
+        let remoteStream = null;
+        let peerConnection = null;
+        let dataChannel = null;
+
+        // HTML要素
+        const localVideo = document.getElementById('localVideo');
+        const remoteVideo = document.getElementById('remoteVideo');
+        const startCameraBtn = document.getElementById('startCamera');
+        const stopCameraBtn = document.getElementById('stopCamera');
+        const connectPeerBtn = document.getElementById('connectPeer');
+        const statusDiv = document.getElementById('status');
+        const chatMessages = document.getElementById('chatMessages');
+        const chatInput = document.getElementById('chatInput');
+
+        // ログ関数
+        function log(message) {
+            console.log('[WebRTC]', message);
+            updateStatus(message);
+        }
+
+        function updateStatus(message) {
+            statusDiv.textContent = message;
+        }
+
+        // カメラ開始
+        async function startCamera() {
+            try {
+                log('カメラを起動しています...');
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: true,
+                    audio: true
+                });
+                
+                localVideo.srcObject = localStream;
+                log('カメラが起動しました');
+                startCameraBtn.disabled = true;
+                stopCameraBtn.disabled = false;
+                connectPeerBtn.disabled = false;
+                
+            } catch (error) {
+                log('カメラの起動に失敗: ' + error.message);
+            }
+        }
+
+        // カメラ停止
+        function stopCamera() {
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+                localVideo.srcObject = null;
+                localStream = null;
+                log('カメラを停止しました');
+                startCameraBtn.disabled = false;
+                stopCameraBtn.disabled = true;
+                connectPeerBtn.disabled = true;
+            }
+        }
+
+        // P2P接続開始
+        async function connectPeer() {
+            try {
+                log('P2P接続を開始しています...');
+                
+                // PeerConnection作成
+                peerConnection = new RTCPeerConnection(configuration);
+                
+                // データチャンネル作成（チャット用）
+                dataChannel = peerConnection.createDataChannel('chat');
+                dataChannel.onopen = () => log('チャット接続成功');
+                dataChannel.onmessage = (event) => {
+                    addChatMessage('相手: ' + event.data);
+                };
+
+                // 受信用データチャンネル
+                peerConnection.ondatachannel = (event) => {
+                    const channel = event.channel;
+                    channel.onmessage = (event) => {
+                        addChatMessage('相手: ' + event.data);
+                    };
+                };
+
+                // 相手のストリーム受信
+                peerConnection.ontrack = (event) => {
+                    log('相手の映像を受信しました');
+                    remoteVideo.srcObject = event.streams[0];
+                };
+
+                // ICE候補の処理
+                peerConnection.onicecandidate = (event) => {
+                    if (event.candidate) {
+                        log('ICE候補: ' + JSON.stringify(event.candidate));
+                        // 本来はここでシグナリングサーバーに送信
+                        // 今回はコンソールに表示するだけ
+                    }
+                };
+
+                // 自分のストリームを追加
+                if (localStream) {
+                    localStream.getTracks().forEach(track => {
+                        peerConnection.addTrack(track, localStream);
+                    });
+                }
+
+                // Offerを作成
+                const offer = await peerConnection.createOffer();
+                await peerConnection.setLocalDescription(offer);
+                
+                log('Offer作成完了');
+                console.log('=== OFFER ===');
+                console.log(JSON.stringify(offer));
+                console.log('=============');
+                
+                statusDiv.className = 'status connected';
+                updateStatus('接続準備完了 - コンソールを確認してください');
+
+            } catch (error) {
+                log('接続エラー: ' + error.message);
+            }
+        }
+
+        // チャット送信
+        function sendChatMessage() {
+            const message = chatInput.value.trim();
+            if (message && dataChannel && dataChannel.readyState === 'open') {
+                dataChannel.send(message);
+                addChatMessage('自分: ' + message);
+                chatInput.value = '';
+            }
+        }
+
+        // チャットメッセージ表示
+        function addChatMessage(message) {
+            const messageDiv = document.createElement('div');
+            messageDiv.textContent = `${new Date().toLocaleTimeString()} - ${message}`;
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        // イベントリスナー
+        startCameraBtn.addEventListener('click', startCamera);
+        stopCameraBtn.addEventListener('click', stopCamera);
+        connectPeerBtn.addEventListener('click', connectPeer);
+        
+        chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendChatMessage();
+            }
+        });
+
+        // 初期状態
+        stopCameraBtn.disabled = true;
+        connectPeerBtn.disabled = true;
+
+        log('アプリを起動しました。「カメラ開始」をクリックしてください。');
+    </script>
+</body>
+</html>

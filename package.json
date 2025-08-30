@@ -1,0 +1,40 @@
+{
+  "name": "webrtc-streaming-app",
+  "version": "1.0.0",
+  "description": "🎥 WebRTC Live Streaming App - High-performance camera streaming with real-time effects, recording, and snapshot features",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "echo \"No tests specified\" && exit 0"
+  },
+  "keywords": [
+    "webrtc",
+    "streaming",
+    "camera",
+    "live-streaming",
+    "video",
+    "recording",
+    "effects",
+    "snapshot",
+    "real-time",
+    "javascript",
+    "html5",
+    "canvas"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {},
+  "engines": {
+    "node": ">=14.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/webrtc-streaming-app.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yourusername/webrtc-streaming-app/issues"
+  },
+  "homepage": "https://github.com/yourusername/webrtc-streaming-app#readme"
+}
